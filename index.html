@@ -187,6 +187,16 @@
             background: rgba(46, 213, 115, 0.12);
         }
 
+        .btn-info {
+            background: rgba(79, 172, 254, 0.08);
+            color: #4facfe;
+            border: 1px solid rgba(79, 172, 254, 0.1);
+        }
+
+        .btn-info:hover {
+            background: rgba(79, 172, 254, 0.12);
+        }
+
         .btn-sm {
             padding: 8px 16px;
             font-size: 12px;
@@ -584,7 +594,7 @@
             <button class="btn btn-secondary" id="reset-btn">↻ Reset</button>
         </div>
 
-        <!-- ===== SINGLE LINK RESULT (AGGIUNTO) ===== -->
+        <!-- ===== SINGLE LINK RESULT ===== -->
         <div class="result-box" id="result-box">
             <div class="result-label">🔗 Generated Link</div>
             <div class="result-value" id="result-value"></div>
@@ -603,21 +613,14 @@
 
         <div class="form-group">
             <label for="multi-input">🧩 Paste multiple URLs (one per line)</label>
-            <textarea id="multi-input" placeholder="https://link-vault.org/c/l4Zmacml#DataNodes&#10;https://link-vault.org/c/l4Zmacml#FileKeeper&#10;https://link-vault.org/c/l4Zmacml#VikingFile&#10;https://link-vault.org/c/l4Zmacml#FileDitch&#10;https://link-vault.org/c/l4Zmacml#AkiraBox"></textarea>
+            <textarea id="multi-input" placeholder="https://link-vault.org/c/l4Zmacml#DataNodes&#10;https://link-vault.org/c/l4Zmacml#FileKeeper&#10;https://link-vault.org/c/l4Zmacml#VikingFile&#10;https://link-vault.org/c/l4Zmacml#FileDitch&#10;https://link-vault.org/c/l4Zmacml#AkiraBox&#10;https://link-vault.org/c/l4Zmacml#DataVault"></textarea>
             <div class="mode-hint">Il primo URL viene usato come base per estrarre il pattern. Gli altri vengono raggruppati per host-hash.</div>
         </div>
 
-        <div class="checkbox-group">
-            <input type="checkbox" id="mode-dump">
-            <label for="mode-dump">📤 Dump</label>
-        </div>
-        <div class="checkbox-group">
-            <input type="checkbox" id="mode-compressed">
-            <label for="mode-compressed">🗜️ Compressed</label>
-        </div>
-
         <div class="btn-group">
-            <button class="btn btn-success" id="multi-btn">📦 Generate Multi-Link</button>
+            <button class="btn btn-success" id="multi-dump-btn">📤 Generate Dump</button>
+            <button class="btn btn-primary" id="multi-compressed-btn">🗜️ Generate Compressed</button>
+            <button class="btn btn-info" id="multi-standard-btn">🔗 Generate Standard</button>
             <button class="btn btn-secondary" id="multi-reset-btn">↻ Reset Multi</button>
         </div>
 

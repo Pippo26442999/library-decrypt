@@ -126,9 +126,12 @@ function initApp() {
 
     // ===== MULTI-LINK ELEMENTS =====
     const multiInput = document.getElementById('multi-input');
-    const modeDump = document.getElementById('mode-dump');
-    const modeCompressed = document.getElementById('mode-compressed');
-    const multiBtn = document.getElementById('multi-btn');
+    
+    // I nuovi bottoni
+    const multiDumpBtn = document.getElementById('multi-dump-btn');
+    const multiCompressedBtn = document.getElementById('multi-compressed-btn');
+    const multiStandardBtn = document.getElementById('multi-standard-btn');
+    
     const multiResetBtn = document.getElementById('multi-reset-btn');
     const multiResultBox = document.getElementById('multi-result-box');
     const multiResultValue = document.getElementById('multi-result-value');
@@ -267,57 +270,59 @@ function initApp() {
     }
 
     // ============================================================
-    //  MULTI-LINK GENERATION
+    //  MULTI-LINK GENERATION - LOGICA COMUNE
     // ============================================================
-    if (multiBtn) {
-        multiBtn.addEventListener('click', async function() {
-            const raw = multiInput.value.trim();
-            if (!raw) {
-                showToast('❌ Paste at least one URL', 'error');
-                return;
-            }
+    async function handleMultiGeneration(formatMode, btnElement, btnOriginalText) {
+        const raw = multiInput.value.trim();
+        if (!raw) {
+            showToast('❌ Paste at least one URL', 'error');
+            return;
+        }
 
-            const lines = raw.split('\n')
-                .map(l => l.trim())
-                .filter(l => l.length > 0);
+        const lines = raw.split('\n')
+            .map(l => l.trim())
+            .filter(l => l.length > 0);
 
-            if (lines.length === 0) {
-                showToast('❌ No valid URLs found', 'error');
-                return;
-            }
+        if (lines.length === 0) {
+            showToast('❌ No valid URLs found', 'error');
+            return;
+        }
 
-            const isDump = modeDump && modeDump.checked;
-            const isCompressed = modeCompressed && modeCompressed.checked;
+        btnElement.disabled = true;
+        btnElement.textContent = '⏳ Generating...';
 
-            if (!isDump && !isCompressed) {
-                showToast('❌ Select Dump or Compressed', 'error');
-                return;
-            }
+        try {
+            const result = await buildMultiPayload(lines, formatMode);
+            
+            // Formattazione personalizzata senza graffe esterne
+            const formattedJson = formatJsonWithTrailingComma(result.json);
+            
+            multiResultValue.textContent = formattedJson;
+            multiResultBox.classList.add('show');
+            generatedMultiJson = formattedJson; 
+            generatedMultiLink = result.link || '';
 
-            multiBtn.disabled = true;
-            multiBtn.textContent = '⏳ Generating...';
+            showToast(`✅ ${formatMode.toUpperCase()} JSON generato!`, 'success');
 
-            try {
-                const result = await buildMultiPayload(lines, {
-                    dump: isDump,
-                    compressed: isCompressed
-                });
+        } catch (err) {
+            showToast('❌ Error: ' + err.message, 'error');
+            console.error(err);
+        } finally {
+            btnElement.disabled = false;
+            btnElement.textContent = btnOriginalText;
+        }
+    }
 
-                generatedMultiJson = formatJsonWithTrailingComma(result.json);
-                multiResultValue.textContent = generatedMultiJson;
-                multiResultBox.classList.add('show');
-                generatedMultiLink = result.link || '';
+    if (multiDumpBtn) {
+        multiDumpBtn.addEventListener('click', () => handleMultiGeneration('dump', multiDumpBtn, '📤 Generate Dump'));
+    }
 
-                showToast('✅ Multi-link generated!', 'success');
+    if (multiCompressedBtn) {
+        multiCompressedBtn.addEventListener('click', () => handleMultiGeneration('compressed', multiCompressedBtn, '🗜️ Generate Compressed'));
+    }
 
-            } catch (err) {
-                showToast('❌ Error: ' + err.message, 'error');
-                console.error(err);
-            } finally {
-                multiBtn.disabled = false;
-                multiBtn.textContent = '📦 Generate Multi-Link';
-            }
-        });
+    if (multiStandardBtn) {
+        multiStandardBtn.addEventListener('click', () => handleMultiGeneration('standard', multiStandardBtn, '🔗 Generate Standard'));
     }
 
     if (multiResetBtn) {
@@ -327,8 +332,6 @@ function initApp() {
             multiResultValue.textContent = '';
             generatedMultiLink = '';
             generatedMultiJson = '';
-            if (modeDump) modeDump.checked = false;
-            if (modeCompressed) modeCompressed.checked = false;
             showToast('↻ Multi reset complete', 'info');
         });
     }
@@ -388,39 +391,24 @@ function initApp() {
 //  MULTI-LINK HELPERS
 // ============================================================
 
-/**
- * Mappa hash -> chiave dump/fpkg (match esatto + fallback includes).
- */
 const HASH_TO_KEY = {
     'datanodes':  'data',
     'filekeeper': 'filek',
     'vikingfile': 'viki',
     'fileditch':  'filed',
-    'akirabox':   'akia'
+    'akirabox':   'akia',
+    'datavault':  'vault'
 };
 
 function hashToKey(hash) {
     const normalized = hash.toLowerCase().replace(/[^a-z0-9]/g, '');
-
-    // 1) match esatto
-    if (HASH_TO_KEY[normalized]) {
-        return HASH_TO_KEY[normalized];
-    }
-
-    // 2) fallback: includes
+    if (HASH_TO_KEY[normalized]) return HASH_TO_KEY[normalized];
     for (const [needle, key] of Object.entries(HASH_TO_KEY)) {
-        if (normalized.includes(needle)) {
-            return key;
-        }
+        if (normalized.includes(needle)) return key;
     }
-
     return null;
 }
 
-/**
- * Raggruppa gli URL per "base" (host + path senza hash).
- * Restituisce una mappa { baseUrl: [hash1, hash2, ...] }
- */
 function groupUrlsByBase(urls) {
     const groups = {};
     for (const raw of urls) {
@@ -440,69 +428,51 @@ function groupUrlsByBase(urls) {
 
 /**
  * Costruisce il payload multi-link.
- * Per OGNI URL singolo viene generato un link cifrato separato.
- * I campi dump_* / fpkg_* contengono i LINK CIFRATI (non gli URL in chiaro).
  */
-async function buildMultiPayload(urls, options = {}) {
-    const { dump = false, compressed = false } = options;
-
+async function buildMultiPayload(urls, formatMode) {
     const groups = groupUrlsByBase(urls);
-
     const baseKeys = Object.keys(groups);
-    if (baseKeys.length === 0) {
-        throw new Error('Nessun URL valido trovato');
-    }
+    if (baseKeys.length === 0) throw new Error('Nessun URL valido trovato');
 
     const baseUrl = baseKeys[0];
     const hashes = groups[baseUrl];
-
     const siteBase = window.location.origin + window.location.pathname.replace('index.html', '');
 
-    // ===== Per ogni hash genera un link cifrato separato =====
-    const encryptedLinks = {}; // { key: linkCifrato }
-
+    // 1. Genera i link cifrati
+    const encryptedLinks = {}; 
     for (const h of hashes) {
         const fullUrl = baseUrl + '#' + h;
-
-        const payload = {
-            v: '0.0.1',
-            u: fullUrl
-        };
-
-        const encrypted = await encryptData(JSON.stringify(payload), DECRYPT_PASSWORD, {
-            randomIv: true,
-            randomSalt: false
-        });
-
+        const payload = { v: '0.0.1', u: fullUrl };
+        const encrypted = await encryptData(JSON.stringify(payload), DECRYPT_PASSWORD, { randomIv: true, randomSalt: false });
         const link = siteBase + 'decrypt-public.html#' + encrypted;
 
-        // Determina la chiave (data, filek, akia, filed, viki)
         const key = hashToKey(h);
         if (key) {
             encryptedLinks[key] = link;
         }
     }
 
-    // ===== Costruisci JSON di output =====
+    // 2. Costruisci JSON in base al formato richiesto
     const json = {};
+    const orderedKeys = ['akia', 'viki', 'data', 'filek', 'filed', 'vault'];
 
-    if (dump) {
-        json.dump_data  = encryptedLinks.data  || '';
-        json.dump_filek = encryptedLinks.filek || '';
-        json.dump_akia  = encryptedLinks.akia  || '';
-        json.dump_filed = encryptedLinks.filed || '';
-        json.dump_viki  = encryptedLinks.viki  || '';
+    if (formatMode === 'dump' || formatMode === 'compressed') {
+        const prefix = formatMode === 'dump' ? 'dump' : 'fpkg';
+        orderedKeys.forEach(k => {
+            // Aggiungi SOLO se esiste, così non ci sono campi vuoti!
+            if (encryptedLinks[k]) {
+                json[`${prefix}_${k}`] = encryptedLinks[k];
+            }
+        });
+    } else if (formatMode === 'standard') {
+        orderedKeys.forEach(k => {
+            // Aggiungi SOLO se esiste!
+            if (encryptedLinks[k]) {
+                json[`${k}_url`] = encryptedLinks[k];
+            }
+        });
     }
 
-    if (compressed) {
-        json.fpkg_akia  = encryptedLinks.akia  || '';
-        json.fpkg_viki  = encryptedLinks.viki  || '';
-        json.fpkg_data  = encryptedLinks.data  || '';
-        json.fpkg_filek = encryptedLinks.filek || '';
-        json.fpkg_filed = encryptedLinks.filed || '';
-    }
-
-    // Link "principale" — se serve, usa il primo disponibile
     const firstLink = Object.values(encryptedLinks)[0] || '';
 
     return { link: firstLink, json, linksObj: encryptedLinks, baseUrl };
@@ -520,12 +490,3 @@ function formatJsonWithTrailingComma(obj) {
         return `    "${key}": "${obj[key]}",`;
     }).join('\n');
 }
-
-const styleSheet = document.createElement("style");
-styleSheet.textContent = `
-    @keyframes slideInRight {
-        from { opacity: 0; transform: translateX(40px); }
-        to { opacity: 1; transform: translateX(0); }
-    }
-`;
-document.head.appendChild(styleSheet);

@@ -1,6 +1,5 @@
 // ============================================================
 //  Encryption/Decryption API - Compact Version
-//  30-40% shorter links
 // ============================================================
 
 // ===== PREVIEW MAP - Only short names =====
@@ -25,29 +24,16 @@ function getPreviewName(domain) {
     return '';
 }
 
-/**
- * Estrae il nome del servizio dall'hash dell'URL.
- * Es: https://link-vault.org/c/oSl-LbWa#AkiraBox -> "Akia"
- *     https://link-vault.org/c/oSl-LbWa#FileKeeper -> "FileK"
- *     https://link-vault.org/c/oSl-LbWa#DataVaults -> "Vault"
- *     https://link-vault.org/c/oSl-LbWa#DataNodes  -> "Data"
- *
- * IMPORTANTE: ignora 'link-vault.org' per evitare falsi positivi
- * (il nome del servizio è nell'hash, non nel dominio).
- */
 function getPreviewNameFromHash(url) {
     try {
         const urlObj = new URL(url);
         let hash = urlObj.hash.replace(/^#/, '').trim();
         if (!hash) return '';
 
-        // Normalizza: minuscolo e rimuovi eventuali caratteri non alfanumerici
         const normalized = hash.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-        // Cerca una corrispondenza nella mappa, ESCLUDENDO 'link-vault.org'
-        // perché è il dominio generico, non un servizio specifico
         for (const [key, value] of Object.entries(PREVIEW_MAP)) {
-            if (key === 'link-vault.org') continue; // <-- salta il match generico
+            if (key === 'link-vault.org') continue;
 
             const cleanKey = key.toLowerCase().replace(/[^a-z0-9]/g, '');
             if (normalized.includes(cleanKey) || cleanKey.includes(normalized)) {
@@ -74,12 +60,8 @@ function extractDomainFromUrl(url) {
 // ===== DATANODES FAILOVER SYSTEM =====
 const DATANODES_DOMAINS = ['datanodes.to', 'datanodes.co'];
 const DATANODES_CACHE_KEY = 'datanodes_available_domain';
-const DATANODES_CACHE_TTL = 5 * 60 * 1000; // 5 minuti
+const DATANODES_CACHE_TTL = 5 * 60 * 1000;
 
-/**
- * Verifica se un dominio è raggiungibile tramite fetch con timeout.
- * Usa mode: 'no-cors' perché non ci interessa la risposta, solo se il server risponde.
- */
 async function isDomainReachable(domain, timeoutMs = 3000) {
     return new Promise((resolve) => {
         const controller = new AbortController();
@@ -105,12 +87,7 @@ async function isDomainReachable(domain, timeoutMs = 3000) {
     });
 }
 
-/**
- * Restituisce il dominio DataNodes attualmente disponibile.
- * Usa cache in sessionStorage per evitare troppe richieste.
- */
 async function getAvailableDatanodesDomain() {
-    // Controlla cache
     try {
         const cached = sessionStorage.getItem(DATANODES_CACHE_KEY);
         if (cached) {
@@ -119,40 +96,29 @@ async function getAvailableDatanodesDomain() {
                 return parsed.domain;
             }
         }
-    } catch {
-        // Cache corrotta, ignora
-    }
+    } catch {}
 
-    // Prova ogni dominio in ordine
     for (const domain of DATANODES_DOMAINS) {
         const reachable = await isDomainReachable(domain);
         if (reachable) {
-            // Salva in cache
             try {
                 sessionStorage.setItem(DATANODES_CACHE_KEY, JSON.stringify({
                     domain: domain,
                     expires: Date.now() + DATANODES_CACHE_TTL
                 }));
-            } catch {
-                // sessionStorage non disponibile
-            }
+            } catch {}
             return domain;
         }
     }
 
-    // Se nessuno è raggiungibile, ritorna il primo come fallback
     return DATANODES_DOMAINS[0];
 }
 
-/**
- * Sostituisce il dominio DataNodes nell'URL con quello disponibile.
- */
 async function resolveDatanodesUrl(url) {
     try {
         const urlObj = new URL(url);
         const hostname = urlObj.hostname.replace(/^www\./, '');
 
-        // Controlla se è un URL DataNodes
         const isDatanodes = DATANODES_DOMAINS.some(d => hostname === d || hostname.endsWith('.' + d));
         if (!isDatanodes) {
             return url;
@@ -160,12 +126,10 @@ async function resolveDatanodesUrl(url) {
 
         const availableDomain = await getAvailableDatanodesDomain();
 
-        // Se il dominio è già quello disponibile, ritorna l'URL originale
         if (hostname === availableDomain) {
             return url;
         }
 
-        // Sostituisci il dominio
         urlObj.hostname = availableDomain;
         return urlObj.toString();
     } catch {
@@ -212,16 +176,13 @@ function decompressPayload(compressed) {
 async function encryptData(data, password, options = {}) {
     const { randomIv = true, randomSalt = false } = options;
 
-    // ===== RISOLVI DATANODES PRIMA DI CRIPTARE =====
     try {
         const parsed = JSON.parse(data);
         if (parsed.u) {
             parsed.u = await resolveDatanodesUrl(parsed.u);
             data = JSON.stringify(parsed);
         }
-    } catch {
-        // Non JSON, procedi normalmente
-    }
+    } catch {}
 
     const encoder = new TextEncoder();
     const dataBuffer = encoder.encode(data);
@@ -279,16 +240,11 @@ async function encryptData(data, password, options = {}) {
 
     const encryptedBase64 = btoa(String.fromCharCode(...new Uint8Array(encrypted)));
 
-    // ===== Extract preview name =====
-    // PRIORITÀ: prima l'hash (più specifico), poi il dominio
     let previewName = '';
     try {
         const parsed = JSON.parse(data);
         if (parsed.u) {
-            // 1) Prova prima dall'hash (es. #AkiraBox, #FileKeeper, ...)
             previewName = getPreviewNameFromHash(parsed.u);
-
-            // 2) Se non trovato, prova dal dominio
             if (!previewName) {
                 const domain = extractDomainFromUrl(parsed.u);
                 if (domain) {
@@ -296,21 +252,15 @@ async function encryptData(data, password, options = {}) {
                 }
             }
         }
-    } catch {
-        // Not JSON
-    }
+    } catch {}
 
     const payload = {
         v: '0.0.1',
         e: encryptedBase64
     };
 
-    if (randomSalt) {
-        payload.s = saltBase64;
-    }
-    if (randomIv) {
-        payload.i = ivBase64;
-    }
+    if (randomSalt) payload.s = saltBase64;
+    if (randomIv) payload.i = ivBase64;
     if (randomIv) payload.r = 1;
     if (randomSalt) payload.rs = 1;
     if (previewName) payload.n = previewName;
@@ -322,10 +272,8 @@ async function encryptData(data, password, options = {}) {
 
 async function decryptData(data, password) {
     const decoder = new TextDecoder();
-
     const compressed = data;
     const payload = decompressPayload(compressed);
-
     const encrypted = Uint8Array.from(atob(payload.e), c => c.charCodeAt(0));
 
     let salt;
